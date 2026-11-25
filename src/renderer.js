@@ -3443,7 +3443,7 @@
       node.draggable = true;
       node.setAttribute('role', 'tab');
       node.setAttribute('aria-selected', tab.id === area.activeId ? 'true' : 'false');
-      node.title = tab.path || titles[i];
+      node.title = tab.pinned ? tab.path || titles[i] : `${tab.path || titles[i]}\n${t('tabs.previewHint')}`;
 
       const icon = doc.createElement('span');
       icon.className = 'doc-tab-icon';
@@ -3461,6 +3461,18 @@
         label.appendChild(dir);
       }
       node.appendChild(label);
+
+      // The preview tab carries a "Preview" mark; clicking it turns the tab
+      // into an ordinary one that stays (same as double-clicking the tab).
+      if (!tab.pinned) {
+        const keep = doc.createElement('button');
+        keep.className = 'doc-tab-preview-mark';
+        keep.tabIndex = -1;
+        keep.textContent = t('tabs.previewMark');
+        keep.title = t('tabs.previewMarkTitle');
+        keep.setAttribute('aria-label', t('tabs.previewMarkTitle'));
+        node.appendChild(keep);
+      }
 
       const close = doc.createElement('button');
       close.className = 'doc-tab-close';
@@ -3568,7 +3580,10 @@
       const id = tabIdFromEvent(e);
       if (id == null) return;
       if (e.target.closest('.doc-tab-close')) window.mdviewer.closeTab(id);
-      else window.mdviewer.activateTab(id);
+      else if (e.target.closest('.doc-tab-preview-mark')) {
+        window.mdviewer.pinTab(id);
+        window.mdviewer.activateTab(id);
+      } else window.mdviewer.activateTab(id);
     });
     // Middle click closes, as in a browser.
     strip.addEventListener('mousedown', (e) => {

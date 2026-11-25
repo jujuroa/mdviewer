@@ -817,6 +817,27 @@ function setPreviewWidthLimit(enabled) {
   sendToAllTabs('settings:preview-width-limit-changed', !!enabled);
 }
 
+// Keep tabs open by default (Settings > Keep Tabs Open by Default): off
+// unless turned on. When on, opening a document never uses (or makes) the
+// preview tab — every document gets a tab that stays.
+function getKeepTabsOpen() {
+  return loadSettings().keepTabsOpen === true;
+}
+
+function setKeepTabsOpen(enabled) {
+  saveSettings({ ...loadSettings(), keepTabsOpen: !!enabled });
+  if (!enabled) return;
+  // The preview tabs already open become ordinary tabs too, so none is
+  // left to be replaced by the next click.
+  const hosts = new Set();
+  for (const tab of tabsById.values()) {
+    if (tab.pinned) continue;
+    tab.pinned = true;
+    hosts.add(tab.host);
+  }
+  for (const host of hosts) notifyTabsChanged(host);
+}
+
 // Where the source editor sits beside the viewer in edit mode (Settings >
 // Editor Layout): 'horizontal' puts it on the left (the default),
 // 'vertical' above the viewer. The edit-mode toolbar's layout button
@@ -2096,6 +2117,12 @@ function buildAppMenu() {
           click: (item) => setPreviewWidthLimit(item.checked),
         },
         {
+          label: t('menu.keepTabsOpen'),
+          type: 'checkbox',
+          checked: getKeepTabsOpen(),
+          click: (item) => setKeepTabsOpen(item.checked),
+        },
+        {
           label: t('menu.editorLayout'),
           submenu: [
             {
@@ -2702,8 +2729,10 @@ function findTabForPath(owner, filePath) {
 
 // Opens a document in a tab: the one already showing it, else the preview
 // tab (not kept open, nothing being edited in it), else a new one. pin:
-// a tab that stays rather than the preview tab.
+// a tab that stays rather than the preview tab (always, with Settings >
+// Keep Tabs Open by Default).
 function openDocumentInTab(host, filePath, { pin = false, editMode = false, target = null, focus = true, instantView = false } = {}) {
+  if (getKeepTabsOpen()) pin = true;
   const existing = findTabForPath(host.owner, filePath);
   if (existing) {
     if (pin) existing.pinned = true;
@@ -3097,7 +3126,7 @@ ipcMain.handle('tabs:restore', (event, tabs, activeIndex) => {
   let activeTab = null;
   tabs.forEach((entry, i) => {
     if (!entry || typeof entry.path !== 'string' || findTabForPath(host.owner, entry.path)) return;
-    const tab = createTab(host, { filePath: entry.path }, { pinned: !!entry.pinned, activate: false });
+    const tab = createTab(host, { filePath: entry.path }, { pinned: !!entry.pinned || getKeepTabsOpen(), activate: false });
     if (i === activeIndex) activeTab = tab;
   });
   const target = activeTab || host.tabs[0];

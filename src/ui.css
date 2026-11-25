@@ -640,6 +640,27 @@ html, body {
   color: var(--text);
 }
 .doc-tab.preview .doc-tab-label { font-style: italic; }
+.doc-tab.preview:not(.active) { border-top: 2px dashed var(--border); }
+.doc-tab.preview.active { border-top-style: dashed; }
+
+/* "Preview" mark on the preview tab; a click keeps the tab open. */
+.doc-tab-preview-mark {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+.doc-tab-preview-mark:hover {
+  border-style: solid;
+  background: var(--accent);
+  color: var(--bg-app);
+}
 .doc-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .doc-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 
