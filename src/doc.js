@@ -331,6 +331,16 @@
     doc.addEventListener('mouseup', onPumlPanEnd);
     doc.addEventListener('mouseleave', onPumlPanEnd);
 
+    // Code block copy button: follows the pointer from block to block, goes
+    // away when the pointer leaves the preview or the body is re-rendered
+    // (its block is gone), and is re-placed when the layout width changes.
+    doc.addEventListener('mouseover', onCodeCopyHover);
+    doc.documentElement.addEventListener('mouseleave', hideCodeCopyButton);
+    new el.frame.contentWindow.MutationObserver(hideCodeCopyButton).observe(doc.body, { childList: true });
+    el.frame.contentWindow.addEventListener('resize', () => {
+      if (codeCopyTarget && codeCopyTarget.isConnected) showCodeCopyButton(codeCopyTarget);
+    });
+
     // Mouse "back"/"forward" buttons — see the window-level listener
     // why this is also bound here: the iframe is a separate browsing
     // context, so a plain `window.addEventListener` on the outer document
@@ -536,6 +546,122 @@
     if (!pumlPanState) return;
     pumlPanState.scrollEl.classList.remove('puml-panning');
     pumlPanState = null;
+  }
+
+  // ---------------------------------------------------------------------
+  // Code block copy button
+  //
+  // One shared button floats over whichever fenced code block the pointer
+  // is on, rather than a button baked into every block: the render markup
+  // stays exactly what HTML/PDF export and find see, and the button never
+  // ends up in a selection or a find hit. It lives on the root element, not
+  // the body, so the body being replaced on every render leaves it alone.
+  // ---------------------------------------------------------------------
+
+  const CODE_COPY_ICON =
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<rect x="5.5" y="5.5" width="8" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+    '<path d="M3.5 10.5h-.5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v.5" fill="none" stroke="currentColor" stroke-width="1.3"/>' +
+    '</svg>';
+  const CODE_COPIED_ICON =
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '</svg>';
+  let codeCopyBtn = null;
+  let codeCopyTarget = null;
+  let codeCopyResetTimer = null;
+
+  function ensureCodeCopyButton(doc) {
+    if (codeCopyBtn && codeCopyBtn.ownerDocument === doc && codeCopyBtn.isConnected) return codeCopyBtn;
+    codeCopyBtn = doc.createElement('button');
+    codeCopyBtn.type = 'button';
+    codeCopyBtn.className = 'mdviewer-code-copy';
+    codeCopyBtn.title = t('preview.copyCode');
+    codeCopyBtn.setAttribute('aria-label', t('preview.copyCode'));
+    codeCopyBtn.innerHTML = CODE_COPY_ICON;
+    codeCopyBtn.hidden = true;
+    codeCopyBtn.addEventListener('mousedown', (e) => {
+      // Keep the press from starting a text selection or clearing one.
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    codeCopyBtn.addEventListener('click', onCodeCopyClick);
+    doc.documentElement.appendChild(codeCopyBtn);
+    return codeCopyBtn;
+  }
+
+  // Only fenced/indented code blocks in a rendered document; a source or
+  // plain-text file shown whole is one big <pre> of its own.
+  function codeCopyBlockOf(node) {
+    const pre = node && node.closest ? node.closest('pre') : null;
+    if (!pre || pre.matches('.code-view, .plaintext-view') || !pre.closest('body')) return null;
+    return pre;
+  }
+
+  // Document coordinates (unzoomed CSS px, the same space the button's own
+  // top/left are in, whatever the preview zoom) of the block's border box.
+  function codeCopyBlockOffset(pre) {
+    let top = 0;
+    let left = 0;
+    for (let node = pre; node; node = node.offsetParent) {
+      top += node.offsetTop - (node === pre ? 0 : node.scrollTop) + (node === pre ? 0 : node.clientTop);
+      left += node.offsetLeft - (node === pre ? 0 : node.scrollLeft) + (node === pre ? 0 : node.clientLeft);
+    }
+    return { top, left };
+  }
+
+  function showCodeCopyButton(pre) {
+    const btn = ensureCodeCopyButton(pre.ownerDocument);
+    if (codeCopyTarget !== pre) resetCodeCopyButton();
+    codeCopyTarget = pre;
+    btn.hidden = false;
+    const { top, left } = codeCopyBlockOffset(pre);
+    btn.style.top = `${top + 6}px`;
+    btn.style.left = `${left + pre.offsetWidth - btn.offsetWidth - 6}px`;
+  }
+
+  function hideCodeCopyButton() {
+    codeCopyTarget = null;
+    if (codeCopyBtn) codeCopyBtn.hidden = true;
+    resetCodeCopyButton();
+  }
+
+  function resetCodeCopyButton() {
+    clearTimeout(codeCopyResetTimer);
+    codeCopyResetTimer = null;
+    if (!codeCopyBtn || !codeCopyBtn.classList.contains('copied')) return;
+    codeCopyBtn.classList.remove('copied');
+    codeCopyBtn.innerHTML = CODE_COPY_ICON;
+    codeCopyBtn.title = t('preview.copyCode');
+  }
+
+  function onCodeCopyHover(e) {
+    if (codeCopyBtn && (e.target === codeCopyBtn || codeCopyBtn.contains(e.target))) return;
+    const pre = codeCopyBlockOf(e.target);
+    if (pre) showCodeCopyButton(pre);
+    else if (codeCopyTarget) hideCodeCopyButton();
+  }
+
+  async function onCodeCopyClick(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const pre = codeCopyTarget;
+    if (!pre || !pre.isConnected) return hideCodeCopyButton();
+    const code = pre.querySelector(':scope > code') || pre;
+    // A fence's content always ends in the newline before its closing ```,
+    // which nobody wants pasted along.
+    const text = code.textContent.replace(/\r?\n$/, '');
+    try {
+      await window.mdviewer.clipboardWriteText(text);
+    } catch (err) {
+      setToolbarStatus(t('preview.copyCodeFailed', { error: err.message }));
+      return;
+    }
+    clearTimeout(codeCopyResetTimer);
+    codeCopyBtn.classList.add('copied');
+    codeCopyBtn.innerHTML = CODE_COPIED_ICON;
+    codeCopyBtn.title = t('preview.codeCopied');
+    codeCopyResetTimer = setTimeout(resetCodeCopyButton, 1500);
   }
 
 

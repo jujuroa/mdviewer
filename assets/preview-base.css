@@ -340,6 +340,58 @@ body.markdown-body.full-width {
   .markdown-body .plantuml-zoom-controls .puml-zoom-level { color: #1a1a1a; }
 }
 
+/* ---- Code block copy button ----
+   One shared button that src/doc.js floats over the code block under the
+   pointer. It is a child of the root element rather than of the rendered
+   body, hence no .markdown-body prefix. */
+
+.mdviewer-code-copy {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 5px;
+  background: rgba(30, 30, 30, 0.72);
+  color: #d0d0d0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mdviewer-code-copy[hidden] {
+  display: none;
+}
+
+.mdviewer-code-copy:hover {
+  background: rgba(60, 60, 60, 0.9);
+  color: #ffffff;
+}
+
+.mdviewer-code-copy.copied {
+  color: #4ec97a;
+}
+
+@media (prefers-color-scheme: light) {
+  .mdviewer-code-copy {
+    background: rgba(255, 255, 255, 0.85);
+    border-color: rgba(0, 0, 0, 0.15);
+    color: #444444;
+  }
+  .mdviewer-code-copy:hover {
+    background: rgba(235, 235, 235, 0.95);
+    color: #1a1a1a;
+  }
+  .mdviewer-code-copy.copied { color: #1a7f37; }
+}
+
+@media print {
+  .mdviewer-code-copy { display: none; }
+}
+
 /* ---- Plain text (.txt / .log) viewer ---- */
 
 /* Prefixed with .markdown-body: a plain <pre> would otherwise also match
