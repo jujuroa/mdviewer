@@ -80,6 +80,7 @@ const STRINGS = {
     'context.copyAbsolutePath': 'Copy Absolute Path',
     'context.copyRelativePath': 'Copy Relative Path',
     'context.openInTerminal': 'Open in Terminal',
+    'context.openInExternalTerminal': 'Open in External Terminal',
     'context.back': 'Back',
     'context.forward': 'Forward',
     'context.selectAll': 'Select All',
@@ -277,6 +278,8 @@ const STRINGS = {
     'terminal.closeTab': 'Close',
     'terminal.closeOtherTabs': 'Close Others',
     'terminal.shellExited': 'Shell exited (code {code})',
+    'terminal.externalFailedTitle': 'Could not open the external terminal',
+    'terminal.externalFailedMessage': 'Folder: {dir}\n\n{error}',
 
     'preview.emptyState': 'Open a folder and select a markdown file',
     'preview.copyCode': 'Copy to clipboard',
@@ -402,6 +405,7 @@ const STRINGS = {
     'context.copyAbsolutePath': '절대경로 복사',
     'context.copyRelativePath': '상대경로 복사',
     'context.openInTerminal': '터미널에서 열기',
+    'context.openInExternalTerminal': '외부 터미널에서 열기',
     'context.back': '뒤로',
     'context.forward': '앞으로',
     'context.selectAll': '모두 선택',
@@ -599,6 +603,8 @@ const STRINGS = {
     'terminal.closeTab': '닫기',
     'terminal.closeOtherTabs': '다른 탭 닫기',
     'terminal.shellExited': '셸이 종료되었습니다 (code {code})',
+    'terminal.externalFailedTitle': '외부 터미널을 열 수 없습니다',
+    'terminal.externalFailedMessage': '폴더: {dir}\n\n{error}',
 
     'preview.emptyState': '폴더를 열고 마크다운 파일을 선택하세요',
     'preview.copyCode': '클립보드로 복사',

@@ -4003,6 +4003,78 @@ function projectRelativePath(itemPath, rootPath) {
   return rel.replace(/\\/g, '/');
 }
 
+// ---- External terminal ("Open in External Terminal") ----
+// The terminal programs to try on each platform, in order: the first one
+// that starts wins. They are started with the folder as their working
+// directory rather than given it as an argument, since wt splits its
+// arguments at ";" and cmd expands "&" and "%". A platform without an entry
+// here doesn't get the menu item; supporting one means adding its list.
+//
+// Commands are absolute paths: Windows looks a bare name up in the working
+// directory first, so a wt.exe lying in the opened folder would be run.
+const EXTERNAL_TERMINALS = {
+  win32: () => {
+    const system32 = path.join(process.env.SystemRoot || 'C:/Windows', 'System32');
+    const powershell = path.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const wt = findOnPath('wt.exe');
+    return [
+      ...(wt ? [{ command: wt, args: ['-d', '.'] }] : []),
+      // "start" gives the shell a console window of its own, which a GUI
+      // program's child doesn't get by itself.
+      { command: path.join(system32, 'cmd.exe'), args: ['/d', '/c', 'start', powershell, '-NoExit'] },
+    ];
+  },
+};
+
+function findOnPath(fileName) {
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const candidate = path.join(dir, fileName);
+    try {
+      // lstat: wt.exe is an app execution alias, which stat can't follow.
+      fs.lstatSync(candidate);
+      return candidate;
+    } catch {
+      // Not in this one.
+    }
+  }
+  return null;
+}
+
+// Detached, so the terminal outlives the app.
+function startDetached({ command, args }, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+async function openExternalTerminal(dir) {
+  let lastError = null;
+  for (const terminal of EXTERNAL_TERMINALS[process.platform]()) {
+    try {
+      await startDetached(terminal, dir);
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  dialog.showErrorBox(
+    t('terminal.externalFailedTitle'),
+    t('terminal.externalFailedMessage', { dir, error: lastError ? lastError.message : '' })
+  );
+}
+
+// The menu item, or nothing where there is no folder or no known terminal.
+function externalTerminalItems(dir) {
+  if (!dir || !EXTERNAL_TERMINALS[process.platform]) return [];
+  return [{ label: t('context.openInExternalTerminal'), click: () => openExternalTerminal(dir) }];
+}
+
 ipcMain.handle('tree:show-context-menu', (event, itemPath, rootPath, options = {}) => {
   const win = windowFor(event.sender);
   const isDir = fs.statSync(itemPath).isDirectory();
@@ -4050,6 +4122,7 @@ ipcMain.handle('tree:show-context-menu', (event, itemPath, rootPath, options = {
       label: t('context.openInTerminal'),
       click: () => win.webContents.send('terminal:open-in', { dir: targetDir }),
     },
+    ...externalTerminalItems(targetDir),
     { type: 'separator' },
     {
       label: t('context.copyAbsolutePath'),
@@ -4770,6 +4843,7 @@ function viewerDocumentItems(win, page, payload) {
     { label: t('context.selectAll'), click: action('selectAll') },
     { type: 'separator' },
     { label: t('context.openInTerminal'), click: action('openInTerminal') },
+    ...externalTerminalItems(filePath ? path.dirname(filePath) : rootPath),
   ];
   if (filePath) {
     items.push(
