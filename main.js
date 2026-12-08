@@ -1245,8 +1245,20 @@ function sanitizeMarkdownHtml(rawHtml, baseDir) {
     if (attribs.src) attribs = { ...attribs, src: resolveMediaSrc(baseDir, attribs.src) };
     return { tagName, attribs };
   };
+  // A table markdown-it built carries data-source-line (inject_source_line);
+  // one written as raw HTML doesn't. Mark the latter so the preview can rule
+  // its cells with lines — merged cells (rowspan/colspan) make zebra rows
+  // misleading, since a spanning cell sits across several stripes.
+  const markHtmlTable = (tagName, attribs) => {
+    if ('data-source-line' in attribs) return { tagName, attribs };
+    const cls = attribs.class ? `${attribs.class} html-table` : 'html-table';
+    return { tagName, attribs: { ...attribs, class: cls } };
+  };
   return sanitizeHtml(rawHtml, {
-    transformTags: { img: resolveSrc, video: resolveSrc, audio: resolveSrc, source: resolveSrc },
+    transformTags: {
+      img: resolveSrc, video: resolveSrc, audio: resolveSrc, source: resolveSrc,
+      table: markHtmlTable,
+    },
     allowedTags: sanitizeHtml.defaults.allowedTags.concat([
       'img', 'h1', 'h2', 'input', 'details', 'summary', 'video', 'audio', 'source', 'button',
     ]),
@@ -1263,6 +1275,9 @@ function sanitizeMarkdownHtml(rawHtml, baseDir) {
       audio: ['src', 'controls'],
       source: ['src', 'type'],
       button: ['type'],
+      // Raw HTML tables with merged cells (GitLab renders these too).
+      td: ['colspan', 'rowspan'],
+      th: ['colspan', 'rowspan', 'scope'],
     },
     allowedSchemes: ['http', 'https', 'mailto', 'file', 'data'],
     allowProtocolRelative: false,
