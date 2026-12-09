@@ -1328,10 +1328,15 @@ html, body {
   width: 100%;
   height: 100%;
   border: none;
-  display: none;
+  /* visibility, not display: under display:none the tab's source editor
+     (a textarea) loses its scroll offset, and scroll sync then drags the
+     viewer to the top with it — every tab switch in edit mode sent the
+     document back to the top. Hidden frames keep their layout and offsets;
+     pointer events and focus skip them all the same. */
+  visibility: hidden;
   background: var(--bg-app);
 }
-.doc-frame.active { display: block; }
+.doc-frame.active { visibility: visible; }
 
 /* A tab window has no title bar: the tab strip's empty space moves it
    (double-click maximizes), the tabs themselves stay clickable and
