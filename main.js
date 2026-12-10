@@ -1127,10 +1127,22 @@ function useCjkFriendlyEmphasis(md) {
 // `![](...)` (and a raw <img> may be written that way too), so it's decoded
 // first — toFileUrl encodes again, and a Korean or spaced file name would
 // otherwise end up double-encoded and never found.
+//
+// The file's mtime rides along as a query: Chromium keeps file:// images in
+// its memory cache by URL, so after the image (an SVG re-exported from a
+// .puml, a replaced screenshot) changed on disk, a refresh would otherwise
+// keep showing the old picture. An unchanged file keeps its URL and its
+// cache entry. filePathFromUrl drops the query again.
 function resolveMediaSrc(baseDir, src) {
   if (!src || !baseDir) return src;
   if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//') || src.startsWith('#')) return src;
-  return toFileUrl(path.resolve(baseDir, safeDecodeUri(src)));
+  const filePath = path.resolve(baseDir, safeDecodeUri(src));
+  const url = toFileUrl(filePath).replace(/\?/g, '%3F');
+  try {
+    return `${url}?v=${Math.floor(fs.statSync(filePath).mtimeMs)}`;
+  } catch (e) {
+    return url; // missing file: stays a broken image, as before
+  }
 }
 
 function createMarkdownRenderer(baseDir) {
@@ -4947,8 +4959,10 @@ ipcMain.handle('clipboard:write-image', (event, pngDataUrl) => {
 });
 
 function filePathFromUrl(fileUrl) {
-  const withoutScheme = fileUrl.replace(/^file:\/\//, '');
-  const decoded = decodeURI(withoutScheme);
+  // A query (resolveMediaSrc's ?v=<mtime>) isn't part of the path; a literal
+  // "?" in the file name was written as %3F.
+  const withoutScheme = fileUrl.replace(/^file:\/\//, '').replace(/\?.*$/, '');
+  const decoded = decodeURI(withoutScheme).replace(/%3F/gi, '?');
   // A Windows path comes back as /D:/docs/a.png; a UNC one as //host/share.
   return /^\/[a-zA-Z]:/.test(decoded) ? decoded.slice(1) : decoded;
 }
