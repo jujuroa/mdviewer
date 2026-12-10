@@ -260,13 +260,15 @@
     // natural approach angle. Once it's up it covers the frame and the rest
     // of the drag is handled out there; the enter/leave pair is counted in
     // the same dragDepth so the two documents can hand off mid-drag.
+    doc.addEventListener('dragstart', onInternalDragStart, true);
+    doc.addEventListener('dragend', onInternalDragEnd, true);
     doc.addEventListener('dragenter', (e) => {
-      if (!dragHasFiles(e)) return;
+      if (!isExternalFileDrag(e)) return;
       dragDepth++;
       setDropAffordance(true);
     });
     doc.addEventListener('dragleave', (e) => {
-      if (!dragHasFiles(e)) return;
+      if (!isExternalFileDrag(e)) return;
       dragDepth = Math.max(0, dragDepth - 1);
       if (dragDepth === 0) setDropAffordance(false);
     });
@@ -4760,22 +4762,51 @@
     el.viewerDropOverlay.classList.toggle('hidden', !active);
   }
 
+  // A drag that starts on this page — an image in the rendered document,
+  // say — carries 'Files' too, yet dropping it back here has nothing to
+  // show. Its dragend also fires only in the document it started in (often
+  // the preview frame), so a drop outside the window would leave the overlay
+  // up. Such drags never raise the overlay.
+  let internalDrag = false;
+
+  function onInternalDragStart() {
+    internalDrag = true;
+  }
+
+  function onInternalDragEnd() {
+    internalDrag = false;
+    dragDepth = 0;
+    setDropAffordance(false);
+  }
+
+  function isExternalFileDrag(e) {
+    return !internalDrag && dragHasFiles(e);
+  }
+
   // dragenter/dragleave fire per element as the pointer crosses children, so
   // the pair is counted rather than trusted individually — otherwise moving
   // over a nested element would read as having left the page.
   window.addEventListener('dragenter', (e) => {
-    if (!dragHasFiles(e)) return;
+    if (!isExternalFileDrag(e)) return;
     dragDepth++;
     setDropAffordance(true);
   });
 
   window.addEventListener('dragleave', (e) => {
-    if (!dragHasFiles(e)) return;
+    if (!isExternalFileDrag(e)) return;
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) setDropAffordance(false);
   });
 
-  window.addEventListener('dragend', () => {
+  window.addEventListener('dragstart', onInternalDragStart, true);
+  window.addEventListener('dragend', onInternalDragEnd, true);
+
+  // No mouse events arrive while a drag is in progress, so one arriving
+  // with the overlay up means the drag ended somewhere we never heard about
+  // (an external drag released outside the window after a missed
+  // dragleave). Close it then.
+  window.addEventListener('mousemove', () => {
+    if (el.viewerDropOverlay.classList.contains('hidden')) return;
     dragDepth = 0;
     setDropAffordance(false);
   });
