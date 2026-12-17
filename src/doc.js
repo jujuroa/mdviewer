@@ -1413,8 +1413,9 @@
   }
 
   // .html and .pdf files are shown as themselves (see showEmbeddedFile)
-  // rather than rendered here, so find, the TOC and scroll memory have
-  // nothing to work with. Like PlantUML, an HTML page is shown again on
+  // rather than rendered here, so the TOC and scroll memory have nothing to
+  // work with, and find in an HTML page runs inside its frame (see
+  // requestEmbedFind). Like PlantUML, an HTML page is shown again on
   // save rather than on every keystroke: it reloads, scripts and all.
   async function loadAndRenderEmbedded(filePath, kind) {
     await switchProjectForPath(filePath);
@@ -3820,8 +3821,13 @@
 
   function updateFindCountUI() {
     const editorMode = findTarget === 'editor';
-    const total = editorMode ? editorFindMatches.length : docFindMatches.length;
-    const index = editorMode ? editorFindIndex : docFindIndex;
+    const embedMode = !editorMode && embedFindActive();
+    const total = editorMode
+      ? editorFindMatches.length
+      : embedMode
+      ? embedFind.total
+      : docFindMatches.length;
+    const index = editorMode ? editorFindIndex : embedMode ? embedFind.index : docFindIndex;
     if (!total) {
       const hasQuery = !!el.findInput.value;
       el.findCount.classList.toggle('no-results', hasQuery);
@@ -3845,7 +3851,61 @@
     updateFindCountUI();
   }
 
+  // An HTML page is in a frame this page can't reach into (see
+  // showEmbeddedFile), so its find runs inside that frame from the main
+  // process (doc:embed-find); this side only keeps the count. Replies can
+  // come back out of order, so only the latest request's is taken.
+  let embedFind = { total: 0, index: -1 };
+  let embedFindSeq = 0;
+
+  function embedFindActive() {
+    return state.currentFileKind === 'html' && !el.embedFrame.classList.contains('hidden');
+  }
+
+  async function requestEmbedFind(op) {
+    const seq = ++embedFindSeq;
+    let result = null;
+    try {
+      result = await window.mdviewer.embedFind(op);
+    } catch (err) {
+      result = null;
+    }
+    if (seq !== embedFindSeq) return;
+    embedFind = result || { total: 0, index: -1 };
+    updateFindCountUI();
+  }
+
+  function clearEmbedFind() {
+    const hadHits = embedFind.total > 0;
+    embedFind = { total: 0, index: -1 };
+    if (hadHits) requestEmbedFind({ action: 'clear' });
+    else embedFindSeq++; // drops a reply still on its way
+  }
+
+  function runEmbedFind(index) {
+    const query = el.findInput.value;
+    if (!query) {
+      clearEmbedFind();
+      updateFindCountUI();
+      return;
+    }
+    const op = { action: 'search', query };
+    if (typeof index === 'number') op.index = index;
+    requestEmbedFind(op);
+  }
+
+  // The page reloads after a save or a change on disk, or another page
+  // loads in its place; either way the hits are gone with the old page.
+  el.embedFrame.addEventListener('load', () => {
+    if (el.findBar.classList.contains('hidden') || findTarget !== 'viewer') return;
+    if (embedFindActive()) runEmbedFind();
+  });
+
   function runDocFind() {
+    if (embedFindActive()) {
+      runEmbedFind();
+      return;
+    }
     clearDocFindHighlights();
     docFindMatches = [];
     docFindIndex = -1;
@@ -3860,6 +3920,11 @@
   }
 
   function stepDocFind(delta) {
+    if (embedFindActive()) {
+      if (embedFind.total) requestEmbedFind({ action: 'step', delta });
+      else runEmbedFind();
+      return;
+    }
     if (!docFindMatches.length) {
       runDocFind();
       return;
@@ -3980,6 +4045,7 @@
     if (findTarget === 'editor') clearEditorFind();
     else {
       clearDocFindHighlights();
+      clearEmbedFind();
       docFindMatches = [];
       docFindIndex = -1;
     }
@@ -4041,6 +4107,7 @@
       if (match) el.mdSourceEditor.setSelectionRange(match[0], match[1]);
     }
     clearDocFindHighlights();
+    clearEmbedFind();
     docFindMatches = [];
     docFindIndex = -1;
     updateFindCountUI();
@@ -4100,6 +4167,13 @@
     setFindTarget('viewer');
     el.findBar.classList.remove('hidden');
     el.findInput.value = literal;
+    if (embedFindActive()) {
+      // An HTML page has no source-line markers; the hit's place among the
+      // file's matches is the best guide. If the page is still loading, the
+      // frame's load event searches again, from the first hit.
+      runEmbedFind(match.ordinal);
+      return;
+    }
     runDocFind();
 
     const index = docFindIndexForSearchMatch(match);

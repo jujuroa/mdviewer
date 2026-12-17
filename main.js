@@ -3228,6 +3228,112 @@ ipcMain.on('doc:state', (event, docState) => {
   notifyTabsChanged(tab.host);
 });
 
+// Find (Ctrl+F) in an HTML page a tab shows. That page sits in a sandboxed
+// frame of another origin (see EMBED_FILE_SCHEME), out of the tab page's
+// reach, so the search runs inside that frame from here. Hits are painted
+// with the CSS Custom Highlight API rather than <mark> elements, leaving the
+// page's own DOM, which its scripts may depend on, as it was. The state
+// lives on the frame's window, so it goes with the page when it reloads.
+function embedFindInPage(op) {
+  const KEY = '__mdviewerFind';
+  const HIT = 'mdviewer-find';
+  const CURRENT = 'mdviewer-find-current';
+  const st = window[KEY] || (window[KEY] = { ranges: [], index: -1, styled: false });
+  const canPaint = typeof Highlight === 'function' && !!(window.CSS && CSS.highlights);
+  if (canPaint && !st.styled) {
+    // A constructed sheet, which a page's CSP doesn't block as it would a
+    // <style> element.
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      `::highlight(${HIT}){background-color:#ffd54f;color:#1a1a1a}` +
+        `::highlight(${CURRENT}){background-color:#ff9800;color:#1a1a1a}`
+    );
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    st.styled = true;
+  }
+
+  function paint() {
+    if (!canPaint) return;
+    CSS.highlights.set(HIT, new Highlight(...st.ranges));
+    const current = st.ranges[st.index];
+    const currentHighlight = current ? new Highlight(current) : new Highlight();
+    currentHighlight.priority = 1;
+    CSS.highlights.set(CURRENT, currentHighlight);
+  }
+
+  function search(query) {
+    const ranges = [];
+    const needle = String(query || '').toLowerCase();
+    if (!needle || !document.body) return ranges;
+    const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA']);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentNode;
+        if (!node.nodeValue || !parent || SKIP.has(parent.nodeName)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let node;
+    while ((node = walker.nextNode())) {
+      const hay = node.nodeValue.toLowerCase();
+      let at = hay.indexOf(needle);
+      while (at !== -1) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + needle.length);
+        // Text the page doesn't show (display: none and the like) has no
+        // box to scroll to.
+        if (range.getClientRects().length) ranges.push(range);
+        at = hay.indexOf(needle, at + needle.length);
+      }
+    }
+    return ranges;
+  }
+
+  function reveal(range) {
+    const target = range.startContainer.parentElement;
+    if (target) target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // A long block centred as a whole can still leave the hit off screen.
+    const rect = range.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      window.scrollBy(0, rect.top - window.innerHeight / 2);
+    }
+  }
+
+  if (op.action === 'clear') {
+    st.ranges = [];
+    st.index = -1;
+    if (canPaint) {
+      CSS.highlights.delete(HIT);
+      CSS.highlights.delete(CURRENT);
+    }
+    return { total: 0, index: -1 };
+  }
+  if (op.action === 'search') {
+    st.ranges = search(op.query);
+    st.index = st.ranges.length ? 0 : -1;
+  }
+  const total = st.ranges.length;
+  if (total && op.action === 'step') st.index = (st.index + op.delta + total) % total;
+  // A search may name the hit to show first (a project-search result).
+  if (total && typeof op.index === 'number' && (op.action === 'goto' || op.action === 'search')) st.index = Math.max(0, Math.min(total - 1, op.index | 0));
+  paint();
+  if (st.ranges[st.index]) reveal(st.ranges[st.index]);
+  return { total, index: st.index };
+}
+
+ipcMain.handle('doc:embed-find', async (event, op) => {
+  const page = event.senderFrame;
+  if (!page || !op || typeof op.action !== 'string') return null;
+  const embed = page.frames.find((frame) => frame.url.startsWith(`${EMBED_FILE_SCHEME}:`));
+  if (!embed) return null;
+  try {
+    return await embed.executeJavaScript(`(${embedFindInPage.toString()})(${JSON.stringify(op)})`);
+  } catch (err) {
+    return null;
+  }
+});
+
 // A link to another document: when another tab of the program window (or
 // its tab windows) already shows it, that tab comes forward (and shows the
 // spot linked to) instead of this one navigating away.

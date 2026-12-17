@@ -179,6 +179,7 @@ if (PAGE === 'index.html' || TAB_ID) contextBridge.exposeInMainWorld('mdviewer',
     return () => ipcRenderer.removeListener('menu:open-recent', listener);
   },
   onMenuToggleFind: (callback) => ipcRenderer.on('menu:toggle-find', callback),
+  embedFind: (op) => ipcRenderer.invoke('doc:embed-find', op),
   onMenuSearchProject: (callback) => ipcRenderer.on('menu:search-project', callback),
   onMenuFindFileByName: (callback) => ipcRenderer.on('menu:find-file-by-name', callback),
   onMenuExportPdf: (callback) => ipcRenderer.on('menu:export-pdf', callback),
